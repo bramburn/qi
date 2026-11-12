@@ -53,7 +53,7 @@ Remove the native subagent subsystem completely, with no shim and no deprecation
 
 Verified on `feat/remove-native-subagent`, on 2026-11-12, with the built binary from `bun run build`:
 
-- [x] `git grep -n "core/subagent|subagentDepth|--subagent-depth|getSubagent|DEFAULT_SUBAGENT_SETTINGS" -- 'packages/*/src' 'packages/*/test'` returns zero matches; the only remaining mentions in `packages/` are the removal notes in `CHANGELOG.md`.
+- [x] `git grep -nE "core/subagent|subagentDepth|--subagent-depth|getSubagent|DEFAULT_SUBAGENT_SETTINGS" -- 'packages/*/src' 'packages/*/test'` returns zero matches.
 - [x] `qi --help | grep -c -- "--subagent-depth"` prints `0`.
 - [x] `test ! -d packages/coding-agent/src/core/subagent && test ! -d packages/coding-agent/examples/extensions/subagent` passes.
 - [x] `git grep -nE ".qi/agents|AGENTS_DIR_NAME" -- packages/coding-agent/src` returns zero matches.
