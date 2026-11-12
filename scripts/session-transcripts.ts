@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * Extracts session transcripts for a given cwd, splits into context-sized files,
- * optionally spawns subagents to analyze patterns.
+ * optionally spawns headless `qi -p` children to analyze patterns.
  *
  * Usage: node scripts/session-transcripts.ts [--analyze] [--output <dir>] [cwd]
- *   --analyze      Spawn pi subagents to analyze each transcript file
+ *   --analyze Spawn headless `qi -p` children to analyze each transcript file
  *   --output <dir> Output directory for transcript files (defaults to ./session-transcripts)
  *   cwd            Working directory to extract sessions for (defaults to current)
  */
@@ -75,7 +75,7 @@ interface JsonEvent {
 	};
 }
 
-function runSubagent(prompt: string, cwd: string): Promise<{ success: boolean }> {
+function runAnalysisChild(prompt: string, cwd: string): Promise<{ success: boolean }> {
 	return new Promise((resolve) => {
 		const child = spawn("pi", ["--mode", "json", "--tools", "read,write", "-p", prompt], {
 			cwd,
@@ -243,7 +243,7 @@ async function main() {
 	console.log(`\nCreated ${outputFiles.length} transcript file(s) in ${outputDir}`);
 
 	if (!analyzeFlag) {
-		console.log("\nRun with --analyze to spawn pi subagents for pattern analysis.");
+		console.log("\nRun with --analyze to spawn headless children for pattern analysis.");
 		return;
 	}
 
@@ -256,7 +256,7 @@ async function main() {
 			? `STEP 1: Read the existing AGENTS.md file(s) to see what's already encoded:\n${agentsMdFiles.join("\n")}\n\nSTEP 2: `
 			: "";
 
-	// Spawn subagents to analyze each file
+	// Spawn one headless child per file
 	const analysisPrompt = `You are analyzing session transcripts to identify recurring user instructions that could be automated.
 
 ${agentsMdSection}READING THE TRANSCRIPT:
@@ -297,7 +297,7 @@ Rules:
 - If no patterns found, write "NO PATTERNS FOUND"
 - Do not include any other text outside this format`;
 
-	console.log("\nSpawning subagents for analysis...");
+	console.log("\nSpawning analysis children...");
 	for (const file of outputFiles) {
 		const summaryFile = file.replace(".txt", ".summary.txt");
 		const filePath = join(outputDir, file);
@@ -311,7 +311,7 @@ Rules:
 		const lineCount = fileContent.split("\n").length;
 		const fullPrompt = `${analysisPrompt}\n\nThe file ${filePath} has ${lineCount} lines. Read it in full using chunked reads, then write your analysis to ${summaryPath}`;
 
-		const result = await runSubagent(fullPrompt, outputDir);
+		const result = await runAnalysisChild(fullPrompt, outputDir);
 
 		if (result.success && existsSync(summaryPath)) {
 			console.log(chalk.green(`  -> ${summaryFile}`));
@@ -391,7 +391,7 @@ Already covered by: <quote relevant section from AGENTS.md>
 
 Write the final summary to ${finalSummaryPath}`;
 
-	const aggregateResult = await runSubagent(aggregationPrompt, outputDir);
+	const aggregateResult = await runAnalysisChild(aggregationPrompt, outputDir);
 
 	if (aggregateResult.success && existsSync(finalSummaryPath)) {
 		console.log(chalk.green(`\n=== Final Summary Created ===`));

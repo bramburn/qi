@@ -22,10 +22,10 @@ Remove the native subagent subsystem completely, with no shim and no deprecation
 
 - Delete `packages/coding-agent/src/core/subagent/**`, the `subagent` / `contact_supervisor` / `experiment_*` tools, `/subagents`, the background-task and experiments dashboards, the `app.subagent.*` keybindings, the `background_task_settled` event, and every `subagent.*` setting.
 - Delete `--subagent-depth` from the CLI parser and `subagentDepth` from `CreateAgentSessionOptions`.
-- Delete the package-root exports `SubagentEvent`, `SubagentRunner`, `SubagentSpec`, and the subagent-only analytics helpers.
+- Delete the package-root exports `SubagentEvent`, `SubagentRunner`, `SubagentSpec`, and the subagent-only analytics helpers, and drop `"subagent"` / `experiment_*` from the exported `ToolName` union and the `ToolsOptions` interface.
+- A legacy `subagent` key left in `settings.json` is ignored on load and preserved on write. Nothing strips it implicitly; `scripts/remove-subagent-settings.mjs` removes it only when the user runs it.
 - Keep the three helpers that had a live non-subagent consumer, moved out of the deleted directory: `snapshotDescendants` (`src/utils/win32-tree.ts`, used by generic bash teardown), plus its `runtime.ts` and `subprocess-stream.ts` dependencies.
 - Delete `packages/coding-agent/docs/subagents.md`, `examples/extensions/subagent/`, `website/docs/fork/background-subagent.mdx`, and `specs/subagent/**`.
-- Ignore a legacy `subagent` key left in `settings.json`; do not migrate it implicitly. `scripts/remove-subagent-settings.mjs` strips it on request.
 
 ## Consequences
 
@@ -51,11 +51,15 @@ Remove the native subagent subsystem completely, with no shim and no deprecation
 
 ## Compliance checklist
 
-- [x] `git grep -n "core/subagent"` returns zero matches under `packages/`, `docs/` (except historical analysis), and `specs/` live docs.
-- [x] `git grep -n "subagentDepth\|--subagent-depth\|getSubagent\|DEFAULT_SUBAGENT_SETTINGS"` returns zero matches.
-- [x] `test ! -d packages/coding-agent/src/core/subagent` and `test ! -d packages/coding-agent/examples/extensions/subagent` pass.
-- [x] `bun run check` passes.
-- [x] A `settings.json` containing `{"subagent":{"enabled":true}}` loads without error and keeps the key on rewrite.
+Verified on `feat/remove-native-subagent`, on 2026-11-12, with the built binary from `bun run build`:
+
+- [x] `git grep -n "core/subagent|subagentDepth|--subagent-depth|getSubagent|DEFAULT_SUBAGENT_SETTINGS" -- 'packages/*/src' 'packages/*/test'` returns zero matches; the only remaining mentions in `packages/` are the removal notes in `CHANGELOG.md`.
+- [x] `qi --help | grep -c -- "--subagent-depth"` prints `0`.
+- [x] `test ! -d packages/coding-agent/src/core/subagent && test ! -d packages/coding-agent/examples/extensions/subagent` passes.
+- [x] `git grep -nE ".qi/agents|AGENTS_DIR_NAME" -- packages/coding-agent/src` returns zero matches.
+- [x] `bun run check` passes (biome, pinned deps, ts imports, shrinkwrap, install lock, `tsgo --noEmit`, browser smoke).
+- [x] `test/subagent-removal.test.ts` loads a `settings.json` containing `{"subagent":{"enabled":true}}` without error and keeps the key on rewrite; stripping happens only through `stripSubagentSettings`.
+- [ ] `./test.sh` is green: it is not, and it is not green on `fork/main` either. The 38 failures in this branch reproduce exactly on a pristine `fork/main` build, and are ADR-0001 rebrand drift (tests still writing `.pi/`, an upstream `pi-coding-agent@` release assertion) plus one 30 s timeout. Fixing them is out of scope for this ADR.
 
 ## Traceability
 
