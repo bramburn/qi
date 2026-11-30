@@ -299,6 +299,39 @@ export async function showDeprecationWarnings(warnings: string[]): Promise<void>
 }
 
 /**
+ * Remove the retired built-in banned-words settings from a settings.json.
+ * Idempotent: returns false when the file is missing, unparsable, or already
+ * clean. The built-in filter was removed in favour of the qi-banned-words
+ * extension (`llm_context` hook).
+ */
+function stripBannedWordsSettings(path: string): boolean {
+	if (!existsSync(path)) return false;
+	try {
+		const settings = JSON.parse(stripBom(readFileSync(path, "utf-8"))) as unknown;
+		if (settings === null || typeof settings !== "object" || Array.isArray(settings)) return false;
+		const record = settings as Record<string, unknown>;
+		let changed = false;
+		for (const key of ["filterBannedWords", "bannedWordsPath", "bannedWords"]) {
+			if (key in record) {
+				delete record[key];
+				changed = true;
+			}
+		}
+		if (!changed) return false;
+		writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** Strip the retired built-in banned-words keys from global and project settings. */
+export function migrateBannedWordsSettings(cwd: string): void {
+	stripBannedWordsSettings(join(getAgentDir(), "settings.json"));
+	stripBannedWordsSettings(join(cwd, CONFIG_DIR_NAME, "settings.json"));
+}
+
+/**
  * Run all migrations. Called once on startup.
  *
  * @returns Object with migration results and deprecation warnings
@@ -311,6 +344,7 @@ export function runMigrations(cwd: string): {
 	migrateSessionsFromAgentRoot();
 	migrateToolsToBin();
 	migrateKeybindingsConfigFile();
+	migrateBannedWordsSettings(cwd);
 	const deprecationWarnings = migrateExtensionSystem(cwd);
 	return { migratedAuthProviders, deprecationWarnings };
 }

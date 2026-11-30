@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- `llm_context` extension event: a chainable hook that receives the LLM-ready messages, the system prompt, and the request `purpose` (`agent`, `compaction`, `branch-summary`) immediately before every outbound request. Handlers run in registration order; a throwing handler is reported and skipped. Documented in `docs/extensions.md`.
+- Startup migration strips the retired `filterBannedWords`, `bannedWordsPath`, and `bannedWords` keys from global and project `settings.json`.
+
+### Removed
+
+- Built-in banned-word censoring: the `filterBannedWords`, `bannedWordsPath`, and `bannedWords` settings, the `QI_FILTER_BANNED_WORDS` and `QI_BANNED_WORDS_PATH` environment variables, the `--filter-banned-words` / `--no-filter-banned-words` / `--banned-words-path` / `--banned-words` CLI flags, the `/settings` toggle, and the loader. Install `qi-banned-words` instead; it uses the `llm_context` hook and still honours `QI_BANNED_WORDS_PATH`.
+
 ## [0.86.3] - 2026-11-24
 
 ### Fixed

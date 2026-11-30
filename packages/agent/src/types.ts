@@ -181,6 +181,23 @@ export interface AgentLoopConfig extends SimpleStreamOptions {
 	convertToLlm: (messages: AgentMessage[]) => Message[] | Promise<Message[]>;
 
 	/**
+	 * Optional transform applied to the final outbound LLM context immediately
+	 * before every `streamFn` invocation, after `transformContext` and
+	 * `convertToLlm`.
+	 *
+	 * Use this for content that is only meant for the provider (redaction,
+	 * request-only annotations). The transform receives the outbound copy; the
+	 * session history and `AgentState.messages` are never modified by it.
+	 *
+	 * Contract: must not throw or reject. Return the original context or another
+	 * safe fallback value instead.
+	 */
+	transformOutboundContext?: (
+		context: OutboundContext,
+		signal?: AbortSignal,
+	) => Promise<OutboundContext | undefined> | OutboundContext | undefined;
+
+	/**
 	 * Optional transform applied to the context before `convertToLlm`.
 	 *
 	 * Use this for operations that work at the AgentMessage level:
@@ -428,6 +445,14 @@ export interface AgentTool<TParameters extends TSchema = TSchema, TDetails = any
 	 * `concurrentSafe: true` (`specs/subagent/features/isolation/spec.md` §4.2).
 	 */
 	concurrentSafe?: boolean;
+}
+
+/** LLM-ready context handed to the provider, as seen by `transformOutboundContext`. */
+export interface OutboundContext {
+	/** LLM-compatible messages about to be sent. */
+	messages: Message[];
+	/** System prompt about to be sent. */
+	systemPrompt: string;
 }
 
 /** Context snapshot passed into the low-level agent loop. */

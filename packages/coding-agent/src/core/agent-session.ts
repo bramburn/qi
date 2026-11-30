@@ -23,12 +23,14 @@ import type {
 	AgentState,
 	AgentTool,
 	PrepareNextTurnContext,
+	StreamFn,
 	ThinkingLevel,
 } from "@bramburn/qi-agent-core";
-import { configureBannedWordsFilter, contentText } from "@bramburn/qi-ai";
+import { contentText } from "@bramburn/qi-ai";
 import type {
 	AssistantMessage,
 	AuthResult,
+	Context,
 	ImageContent,
 	Model,
 	ProviderHeaders,
@@ -58,7 +60,6 @@ import { resolvePath } from "../utils/paths.ts";
 import { sleep } from "../utils/sleep.ts";
 import { normalizeToolResultImages } from "../utils/tool-result-images.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
-import { loadBannedWords } from "./banned-words-loader.ts";
 import { type BashResult, executeBashWithOperations } from "./bash-executor.ts";
 import {
 	type CompactionPreparationOutcome,
@@ -504,13 +505,13 @@ export class AgentSession {
 		// the user's settings.json. The setter is the public surface;
 		// the constructor only reads.
 		this._deepseekHarnessEnabled = this.settingsManager.getDeepseekHarnessEnabled();
-		this.refreshBannedWordsFilter();
 
 		// Always subscribe to agent events for internal handling
 		// (session persistence, extensions, auto-compaction, retry logic)
 		this._unsubscribeAgent = this.agent.subscribe(this._handleAgentEvent);
 		this._installAgentToolHooks();
 		this._installContextTransform();
+		this._installOutboundContextTransform();
 		this._installAgentNextTurnRefresh();
 		this._installRateLimitCooldownGate();
 
@@ -706,6 +707,49 @@ export class AgentSession {
 			return collapseSupersededEdits(transformed, this._cwd, {
 				thresholdChars: dh.editCollapseThresholdChars,
 			});
+		};
+	}
+
+	/**
+	 * Install the final outbound-context hook. Runs after the agent loop has
+	 * converted messages to the provider shape and immediately before the
+	 * stream function is called, so `llm_context` handlers see exactly what
+	 * the provider will receive. The transform is copy-on-write and never
+	 * rewrites session history.
+	 */
+	private _installOutboundContextTransform(): void {
+		this.agent.transformOutboundContext = async (context, signal) => {
+			if (signal?.aborted) return context;
+			const runner = this._extensionRunnerRef?.current ?? this._extensionRunner;
+			if (!runner?.hasHandlers("llm_context")) return context;
+			return await runner.emitLlmContext({
+				type: "llm_context",
+				messages: context.messages,
+				systemPrompt: context.systemPrompt,
+				purpose: "agent",
+			});
+		};
+	}
+
+	/**
+	 * Wrap the session stream function for summarisation requests. Compaction and
+	 * branch summaries call the models layer directly, so they need their own
+	 * `llm_context` pass with the matching purpose.
+	 */
+	private _summarizationStreamFunction(purpose: "compaction" | "branch-summary"): StreamFn {
+		const base = this.agent.streamFunction;
+		return async (model, context: Context, options) => {
+			const runner = this._extensionRunnerRef?.current ?? this._extensionRunner;
+			if (!runner?.hasHandlers("llm_context") || options?.signal?.aborted) {
+				return await base(model, context, options);
+			}
+			const next = await runner.emitLlmContext({
+				type: "llm_context",
+				messages: context.messages,
+				systemPrompt: context.systemPrompt ?? "",
+				purpose,
+			});
+			return await base(model, { ...context, messages: next.messages, systemPrompt: next.systemPrompt }, options);
 		};
 	}
 
@@ -2356,7 +2400,7 @@ export class AgentSession {
 					customInstructions,
 					this._compactionAbortController.signal,
 					summaryThinking,
-					this.agent.streamFunction,
+					this._summarizationStreamFunction("compaction"),
 					env,
 					this.settingsManager.getRetrySettings(),
 					this._summarizationRetryCallbacks({ source: "compaction", reason: "manual" }),
@@ -2642,7 +2686,7 @@ export class AgentSession {
 					customInstructions,
 					abortController.signal,
 					summaryThinking,
-					this.agent.streamFunction,
+					this._summarizationStreamFunction("compaction"),
 					env,
 					this.settingsManager.getRetrySettings(),
 					this._summarizationRetryCallbacks({ source: "compaction", reason }),
@@ -3044,7 +3088,7 @@ export class AgentSession {
 					undefined,
 					this._autoCompactionAbortController.signal,
 					summaryThinking,
-					this.agent.streamFunction,
+					this._summarizationStreamFunction("compaction"),
 					env,
 					this.settingsManager.getRetrySettings(),
 					this._summarizationRetryCallbacks({ source: "compaction", reason }),
@@ -3173,24 +3217,6 @@ export class AgentSession {
 	/** Whether the DeepSeek Harness context pipeline is enabled */
 	get deepseekHarnessEnabled(): boolean {
 		return this._deepseekHarnessEnabled;
-	}
-
-	/**
-	 * (Re)resolve banned words from settings/env/configured paths and push
-	 * them into the global `@bramburn/qi-ai` censor used by every provider
-	 * adapter. Called on session init and on settings reload so the filter
-	 * tracks `filterBannedWords` without a restart.
-	 */
-	refreshBannedWordsFilter(): void {
-		const enabled = this.settingsManager.getFilterBannedWords();
-		const words = enabled
-			? loadBannedWords({
-					// getBannedWordsPaths() already merges QI_BANNED_WORDS_PATH.
-					configuredPaths: this.settingsManager.getBannedWordsPaths(),
-					inlineWords: this.settingsManager.getBannedWords(),
-				})
-			: [];
-		configureBannedWordsFilter({ enabled, words });
 	}
 
 	async bindExtensions(bindings: ExtensionBindings): Promise<void> {
@@ -3581,7 +3607,6 @@ export class AgentSession {
 		oldRunner.invalidate();
 		await this.settingsManager.reload();
 		this.syncQueueModesFromSettings();
-		this.refreshBannedWordsFilter();
 		resetApiProviders();
 		await this._resourceLoader.reload();
 		this._buildRuntime({
@@ -3985,7 +4010,7 @@ export class AgentSession {
 					customInstructions,
 					replaceInstructions,
 					reserveTokens: branchSummarySettings.reserveTokens,
-					streamFn: this.agent.streamFunction,
+					streamFn: this._summarizationStreamFunction("branch-summary"),
 					retry: this.settingsManager.getRetrySettings(),
 					callbacks: this._summarizationRetryCallbacks({ source: "branchSummary" }),
 				});

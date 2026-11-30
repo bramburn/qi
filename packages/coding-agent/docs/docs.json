@@ -51,7 +51,11 @@
         {
           "title": "Extensions",
           "path": "extensions.md"
-        },
+ },
+ {
+ "title": "Banned-Words Extension",
+ "path": "banned-words-extension.md"
+ },
         {
           "title": "Skills",
           "path": "skills.md"

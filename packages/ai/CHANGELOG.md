@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- Removed the built-in banned-word censor (`censorMessagesForLlm`, `censorSystemPromptForLlm`, `configureBannedWordsFilter`, `censorBannedText`, `maskBannedWord`, `BANNED_WORDS_CENSOR_NOTICE`) and its calls from `transformMessages` / `sanitizeContext`. Use the coding-agent `llm_context` extension hook with the `qi-banned-words` package instead.
+
 ## [0.86.3] - 2026-11-24
 
 ## [0.86.2] - 2026-11-23

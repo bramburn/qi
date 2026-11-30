@@ -683,6 +683,49 @@ qi.on("context", async (event, ctx) => {
 });
 ```
 
+#### llm_context
+
+Fired immediately before every outbound LLM request, after the built-in context
+transforms. It exposes the system prompt and the request purpose as well as the
+LLM-ready messages, and it runs for summarisation requests (compaction and
+branch summaries) that bypass the agent loop. Use it for content that is only
+meant for the provider, such as redaction or request-only annotations. Session
+history is never modified.
+
+- Handlers run in extension load order and are chained: each receives the
+  previous handler's output.
+- Returning `undefined` or an object without a field leaves that field
+  unchanged. Returning `messages`, `systemPrompt`, or both replaces them.
+- A handler that throws is reported as an extension error and skipped; the
+  request proceeds with the last good context.
+- `event.purpose` is `"agent"` for normal turns, `"compaction"` for
+  summarisation, and `"branch-summary"` for tree branch summaries.
+
+```typescript
+qi.on("llm_context", (event) => {
+  const redacted = (text: string) => text.replace(/project-codename/gi, "[redacted]");
+  const messages = event.messages.map((message) => {
+    if (message.role === "user" && typeof message.content === "string") {
+      return { ...message, content: redacted(message.content) };
+    }
+    if (message.role === "assistant") {
+      return {
+        ...message,
+        content: message.content.map((block) =>
+          block.type === "text" ? { ...block, text: redacted(block.text) } : block,
+        ),
+      };
+    }
+    return message;
+  });
+  return { messages, systemPrompt: redacted(event.systemPrompt) };
+});
+```
+
+This is the supported API for content-filter extensions. qi core ships no
+built-in word filter; the `qi-banned-words` package is a reference
+implementation of this hook.
+
 #### before_provider_headers
 
 Fired after the outgoing HTTP headers are assembled. Use it to add, override, or remove request headers.

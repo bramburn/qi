@@ -38,6 +38,8 @@ import type {
 	InputEvent,
 	InputEventResult,
 	InputSource,
+	LlmContextEvent,
+	LlmContextResult,
 	LoadExtensionsResult,
 	MarkdownTransformer,
 	MessageEndEvent,
@@ -1067,6 +1069,47 @@ export class ExtensionRunner {
 		}
 
 		return currentMessages;
+	}
+
+	/**
+	 * Run the `llm_context` handlers over the final outbound request context.
+	 * Handlers chain in registration order; a throwing handler is reported and
+	 * skipped so the request proceeds with the last good context.
+	 */
+	async emitLlmContext(event: LlmContextEvent): Promise<LlmContextEvent> {
+		const ctx = this.createContext();
+		let currentMessages = event.messages;
+		let currentSystemPrompt = event.systemPrompt;
+
+		for (const ext of this.extensions) {
+			const handlers = ext.handlers.get("llm_context");
+			if (!handlers || handlers.length === 0) continue;
+
+			for (const handler of handlers) {
+				try {
+					const handlerEvent: LlmContextEvent = {
+						...event,
+						messages: currentMessages,
+						systemPrompt: currentSystemPrompt,
+					};
+					const handlerResult = await handler(handlerEvent, ctx);
+					const result = handlerResult as LlmContextResult | undefined;
+					if (result?.messages) currentMessages = result.messages;
+					if (typeof result?.systemPrompt === "string") currentSystemPrompt = result.systemPrompt;
+				} catch (err) {
+					const message = err instanceof Error ? err.message : String(err);
+					const stack = err instanceof Error ? err.stack : undefined;
+					this.emitError({
+						extensionPath: ext.path,
+						event: "llm_context",
+						error: message,
+						stack,
+					});
+				}
+			}
+		}
+
+		return { ...event, messages: currentMessages, systemPrompt: currentSystemPrompt };
 	}
 
 	async emitBeforeProviderRequest(payload: unknown): Promise<unknown> {

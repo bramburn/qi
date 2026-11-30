@@ -22,6 +22,7 @@ import type {
 	ConstrainedSamplingConfig,
 	Context,
 	ImageContent,
+	Message,
 	Model,
 	OAuthCredentials,
 	OAuthLoginCallbacks,
@@ -700,6 +701,28 @@ export interface ContextEvent {
 	messages: AgentMessage[];
 }
 
+/**
+ * Fired immediately before every outbound LLM request, after the built-in
+ * context transforms. Unlike `context`, this event also exposes the system
+ * prompt and the request purpose, and it runs for summarisation requests
+ * (compaction, branch summaries) that bypass the agent loop.
+ *
+ * Handlers run in registration order and are chained: each receives the
+ * previous handler's output. Returning `undefined` or an object without a
+ * field leaves that field unchanged. A handler that throws is logged as an
+ * extension error and skipped; the request proceeds with the last good
+ * context (fail-open).
+ */
+export interface LlmContextEvent {
+	type: "llm_context";
+	/** LLM-ready messages about to be sent. Handlers must return new arrays/objects instead of mutating. */
+	messages: Message[];
+	/** System prompt about to be sent. */
+	systemPrompt: string;
+	/** Which request path this is, so extensions can scope themselves. */
+	purpose: "agent" | "compaction" | "branch-summary";
+}
+
 /** Fired before a provider request is sent. Can replace the payload. */
 export interface BeforeProviderRequestEvent {
 	type: "before_provider_request";
@@ -1098,6 +1121,7 @@ export type ExtensionEvent =
 	| ResourcesDiscoverEvent
 	| SessionEvent
 	| ContextEvent
+	| LlmContextEvent
 	| BeforeProviderRequestEvent
 	| BeforeProviderHeadersEvent
 	| AfterProviderResponseEvent
@@ -1128,6 +1152,12 @@ export type ExtensionEvent =
 
 export interface ContextEventResult {
 	messages?: AgentMessage[];
+}
+
+/** Result of an `llm_context` handler. Omitted fields pass through unchanged. */
+export interface LlmContextResult {
+	messages?: Message[];
+	systemPrompt?: string;
 }
 
 export type BeforeProviderRequestEventResult = unknown;
@@ -1283,6 +1313,7 @@ export interface ExtensionAPI {
 	on(event: "session_before_tree", handler: ExtensionHandler<SessionBeforeTreeEvent, SessionBeforeTreeResult>): void;
 	on(event: "session_tree", handler: ExtensionHandler<SessionTreeEvent>): void;
 	on(event: "context", handler: ExtensionHandler<ContextEvent, ContextEventResult>): void;
+	on(event: "llm_context", handler: ExtensionHandler<LlmContextEvent, LlmContextResult>): void;
 	on(
 		event: "before_provider_request",
 		handler: ExtensionHandler<BeforeProviderRequestEvent, BeforeProviderRequestEventResult>,
