@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `transformOutboundContext` on `AgentLoopConfig` / `AgentOptions`: a copy-on-write transform over the final outbound `{ messages, systemPrompt }` immediately before every `streamFn` call. Session history is never modified.
+
+### Breaking Changes
+
+- The agent loop no longer censors the system prompt. Content filtering belongs to the coding-agent `llm_context` extension hook.
+
 ## [0.86.3] - 2026-11-24
 
 ## [0.86.2] - 2026-11-23
