@@ -305,19 +305,37 @@ async function streamAssistantResponse(
 
 	// Convert to LLM-compatible messages (AgentMessage[] → Message[])
 	const llmMessages = await config.convertToLlm(messages);
-	// Validate message integrity after extension transforms.
-	// Extensions can modify messages via the `context` event hook. Bugs in
-	// extensions may produce invalid sequences that providers reject with
-	// confusing errors (e.g., Anthropic error 2013 "tool call result does not
-	// follow tool call"). Catch these before the provider sees them.
-	validateLlmMessages(llmMessages);
 
-	// Build LLM context
-	const llmContext: Context = {
+	// Build LLM context, then let the final outbound transform (extensions,
+	// content filters) see exactly what the provider will receive. The
+	// transform is copy-on-write: it returns an outbound projection and never
+	// mutates `context.messages`.
+	let llmContext: Context = {
 		systemPrompt: context.systemPrompt,
 		messages: llmMessages,
 		tools: context.tools,
 	};
+	if (config.transformOutboundContext) {
+		const transformed = await config.transformOutboundContext(
+			{ messages: llmContext.messages, systemPrompt: llmContext.systemPrompt ?? "" },
+			signal,
+		);
+		if (transformed) {
+			llmContext = {
+				...llmContext,
+				messages: transformed.messages ?? llmContext.messages,
+				systemPrompt: transformed.systemPrompt ?? llmContext.systemPrompt,
+			};
+		}
+	}
+
+	// Validate message integrity after extension transforms.
+	// Extensions can modify messages via the `context` or `llm_context`
+	// hooks. Bugs in extensions may produce invalid sequences that providers
+	// reject with confusing errors (e.g., Anthropic error 2013 "tool call
+	// result does not follow tool call"). Catch these before the provider sees
+	// them.
+	validateLlmMessages(llmContext.messages);
 
 	// Resolve API key (important for expiring tokens)
 	const resolvedApiKey =
