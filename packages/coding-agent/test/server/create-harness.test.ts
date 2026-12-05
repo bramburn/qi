@@ -185,7 +185,7 @@ describe("coding-agent Harness construction", () => {
 			env,
 		});
 		try {
-			await created.harness.setModel(getModel("anthropic", "claude-sonnet-4-5"));
+			await created.harness.setModel(getModel("anthropic", "claude-sonnet-4-6"));
 			await created.harness.setThinkingLevel("low");
 			const bash = (await created.harness.getTools()).find((tool) => tool.name === "bash");
 			if (!bash) throw new Error("Expected the default bash tool");
@@ -198,7 +198,7 @@ describe("coding-agent Harness construction", () => {
 				QI_SESSION_ID: "dynamic-bash-session",
 				QI_SESSION_FILE: "",
 				QI_PROVIDER: "anthropic",
-				QI_MODEL: "claude-sonnet-4-5",
+				QI_MODEL: "claude-sonnet-4-6",
 				QI_REASONING_LEVEL: "low",
 			});
 			expect(Object.hasOwn(env.executionOverrides ?? {}, "QI_SESSION_FILE")).toBe(true);
@@ -206,7 +206,7 @@ describe("coding-agent Harness construction", () => {
 			expect(result.content).toEqual([
 				{
 					type: "text",
-					text: "x:dynamic-bash-session|anthropic|claude-sonnet-4-5|low|true",
+					text: "x:dynamic-bash-session|anthropic|claude-sonnet-4-6|low|true",
 				},
 			]);
 		} finally {

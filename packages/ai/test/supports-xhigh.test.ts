@@ -45,11 +45,11 @@ describe("getSupportedThinkingLevels", () => {
 		expect(getSupportedThinkingLevels(model!)).not.toContain("off");
 	});
 
-	it("does not include xhigh or max for Claude Sonnet 4.5", () => {
-		const model = getModel("anthropic", "claude-sonnet-4-5");
+	it("includes max but not xhigh for Claude Sonnet 4.6", () => {
+		const model = getModel("anthropic", "claude-sonnet-4-6");
 		expect(model).toBeDefined();
 		expect(getSupportedThinkingLevels(model!)).not.toContain("xhigh");
-		expect(getSupportedThinkingLevels(model!)).not.toContain("max");
+		expect(getSupportedThinkingLevels(model!)).toContain("max");
 	});
 
 	it.each(["gpt-5.4", "gpt-5.5", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra"] as const)(

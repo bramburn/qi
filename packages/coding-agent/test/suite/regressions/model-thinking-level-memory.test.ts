@@ -19,7 +19,7 @@ import { createHarness, type Harness } from "../harness.ts";
  * `modelThinkingLevels` and restored when a session starts or the active model
  * changes. Session history and explicit per-session values still win.
  */
-const MODEL = getModel("anthropic", "claude-sonnet-4-5")!;
+const MODEL = getModel("anthropic", "claude-sonnet-4-6")!;
 
 describe("thinking level memory per model", () => {
 	const harnesses: Harness[] = [];
