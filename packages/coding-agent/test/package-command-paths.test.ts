@@ -481,7 +481,11 @@ if (process.platform !== "win32") fs.chmodSync(piPath, 0o755);
 
 	it("refreshes only model catalogs with update --models", async () => {
 		const refresh = vi.fn(async () => ({ aborted: false, errors: new Map<string, Error>() }));
-		const create = vi.spyOn(ModelRuntime, "create").mockResolvedValue({ refresh } as unknown as ModelRuntime);
+		const create = vi.spyOn(ModelRuntime, "create").mockResolvedValue({
+			refresh,
+			getProviders: () => [{ id: "openrouter", refreshModels: async () => {} }],
+			getModels: () => [{ id: "existing-model" }],
+		} as unknown as ModelRuntime);
 		const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -498,9 +502,41 @@ if (process.platform !== "win32") fs.chmodSync(piPath, 0o755);
 			force: true,
 			signal: expect.any(AbortSignal),
 		});
-		expect(logSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain("Model catalogs refreshed");
+		const stdout = logSpy.mock.calls.map(([message]) => String(message)).join("\n");
+		expect(stdout).toContain("openrouter: 1 models (unchanged)");
+		expect(stdout).toContain("Model catalogs refreshed");
 		expect(errorSpy).not.toHaveBeenCalled();
 		expect(process.exitCode).toBeUndefined();
+	});
+
+	it("reports added and removed models per provider with update --models", async () => {
+		let current = [{ id: "old-model" }];
+		vi.spyOn(ModelRuntime, "create").mockResolvedValue({
+			refresh: async () => {
+				current = [{ id: "new-model" }];
+				return { aborted: false, errors: new Map<string, Error>() };
+			},
+			getProviders: () => [{ id: "openrouter", refreshModels: async () => {} }],
+			getModels: () => current,
+		} as unknown as ModelRuntime);
+		const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+		await expect(runPackageCommandDirectly(["update", "--models"])).resolves.toBeUndefined();
+
+		expect(logSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain(
+			"openrouter: 1 models (was 1, +1 -1)",
+		);
+	});
+
+	it("skips model catalog refresh in offline mode", async () => {
+		vi.stubEnv("QI_OFFLINE", "1");
+		const create = vi.spyOn(ModelRuntime, "create");
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		await expect(runPackageCommandDirectly(["update", "--models"])).resolves.toBeUndefined();
+
+		expect(create).not.toHaveBeenCalled();
+		expect(errorSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain("offline mode");
 	});
 
 	it("rejects update --models combined with another update target", async () => {

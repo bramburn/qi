@@ -591,7 +591,30 @@ function updateTargetIncludesExtensions(target: UpdateTarget): boolean {
 	return target.type === "all" || target.type === "extensions";
 }
 
+function formatCatalogChange(
+	providerId: string,
+	before: readonly { id: string }[],
+	after: readonly { id: string }[],
+): string {
+	const beforeIds = new Set(before.map((model) => model.id));
+	const afterIds = new Set(after.map((model) => model.id));
+	const added = after.filter((model) => !beforeIds.has(model.id)).length;
+	const removed = before.filter((model) => !afterIds.has(model.id)).length;
+	const count = after.length;
+	if (added === 0 && removed === 0) return `${providerId}: ${count} models (unchanged)`;
+	return `${providerId}: ${count} models (was ${before.length}, +${added} -${removed})`;
+}
+
 async function refreshModelCatalogs(agentDir: string): Promise<void> {
+	if (process.env.QI_OFFLINE) {
+		console.error(
+			chalk.yellow(
+				`${APP_NAME} update --models skipped: offline mode is enabled (QI_OFFLINE). No model catalog refresh was performed.`,
+			),
+		);
+		return;
+	}
+
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), 15_000);
 	try {
@@ -601,6 +624,14 @@ async function refreshModelCatalogs(agentDir: string): Promise<void> {
 			allowModelNetwork: false,
 			signal: controller.signal,
 		});
+		const refreshedProviders = modelRuntime
+			.getProviders()
+			.filter((provider) => provider.refreshModels !== undefined)
+			.map((provider) => provider.id);
+		const before = new Map(
+			refreshedProviders.map((providerId) => [providerId, modelRuntime.getModels(providerId)] as const),
+		);
+
 		const result = await modelRuntime.refresh({
 			allowNetwork: true,
 			force: true,
@@ -609,6 +640,19 @@ async function refreshModelCatalogs(agentDir: string): Promise<void> {
 		if (result.aborted) {
 			throw new Error("Model catalog refresh timed out.");
 		}
+
+		for (const providerId of refreshedProviders) {
+			const previous = before.get(providerId) ?? [];
+			const current = modelRuntime.getModels(providerId);
+			if (providerId !== "openrouter" && previous.length === current.length) {
+				const unchanged =
+					previous.every((model) => current.some((candidate) => candidate.id === model.id)) &&
+					current.every((model) => previous.some((candidate) => candidate.id === model.id));
+				if (unchanged) continue;
+			}
+			console.log(formatCatalogChange(providerId, previous, current));
+		}
+
 		if (result.errors.size > 0) {
 			const details = Array.from(result.errors, ([provider, error]) => `${provider}: ${error.message}`).join("; ");
 			throw new Error(`Could not refresh model catalogs: ${details}`);

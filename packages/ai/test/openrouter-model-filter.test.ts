@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shouldIncludeOpenRouterModel } from "../scripts/openrouter-model-filter.ts";
+import { shouldIncludeOpenRouterModel } from "../src/providers/openrouter-filter.ts";
 
 describe("shouldIncludeOpenRouterModel", () => {
 	it("includes models advertising tools", () => {

@@ -38,6 +38,8 @@ qi update npm:@foo/bar      # update one package
 qi update --extension npm:@foo/bar
 ```
 
+`qi update --models` forces an immediate refresh of every configured provider catalog. OpenRouter is fetched live from `https://openrouter.ai/api/v1/models` (tools-capable models only), and the result replaces the previous list, so newly published models appear and removed ones disappear. Refreshed catalogs are cached in `~/.qi/agent/models-store.json` and restored on the next start without a network request. With `QI_OFFLINE` set, the command prints a diagnostic and leaves the cache unchanged.
+
 These commands manage qi packages and `qi update` can update the qi CLI installation. For experimental installer-managed installations, `qi update` installs the exact checked version into a staged, lockfile-backed release and activates it only after verification, leaving the current release intact if the update fails. Managed installations do not support `--force`; rerun the installer to repair one. To uninstall qi itself, see [Quickstart](quickstart.md#uninstall).
 
 By default, `install` and `remove` write to user settings (`~/.qi/agent/settings.json`). Use `-l` to write to project settings (`.qi/settings.json`) instead. Project settings can be shared with your team, and qi installs any missing packages automatically on startup after the project is trusted.

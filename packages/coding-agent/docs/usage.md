@@ -166,6 +166,8 @@ These commands manage qi packages and `qi update` can update the qi CLI installa
 
 See [Qi Packages](packages.md) for package sources and security notes.
 
+`qi update --models` forces a live refresh of configured provider catalogs. OpenRouter is fetched from `https://openrouter.ai/api/v1/models` (tools-capable models only) and replaces the previous list, so additions and removals both apply. Refreshed catalogs are cached in `~/.qi/agent/models-store.json` and restored on the next start without network access. `QI_OFFLINE` skips the refresh with a diagnostic and leaves the cache unchanged.
+
 ### Modes
 
 | Flag | Description |

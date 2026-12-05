@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { getOpenRouterThinkingLevelMap } from "../scripts/openrouter-reasoning-options.ts";
 import { streamSimple } from "../src/api/openai-completions.ts";
+import { getOpenRouterThinkingLevelMap } from "../src/providers/openrouter-reasoning-options.ts";
 import type { Context, Model, ThinkingLevelMap } from "../src/types.ts";
 
 const context: Context = {
