@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `qi update --models` refreshes the OpenRouter catalog from `https://openrouter.ai/api/v1/models` instead of the pi.dev overlay. The live catalog replaces the previous list (additions and removals), is filtered to tool-capable models, and is persisted to `models-store.json` for offline use.
+
 ## [0.87.0] - 2026-11-30
 
 ### Breaking Changes

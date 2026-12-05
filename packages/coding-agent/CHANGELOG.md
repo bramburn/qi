@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `qi update --models` now refreshes the OpenRouter model catalog live, reports per-provider added/removed counts, and skips with a diagnostic under `QI_OFFLINE`.
+
 ## [0.87.0] - 2026-11-30
 
 ### Added
