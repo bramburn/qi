@@ -1,5 +1,7 @@
 # Changelog
 
+## [Unreleased]
+
 ## [0.87.4] - 2026-12-06
 
 ### Breaking Changes
