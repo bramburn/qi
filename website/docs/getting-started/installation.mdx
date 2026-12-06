@@ -91,6 +91,31 @@ If models appear, the install is working. Launch the interactive TUI:
 qi
 ```
 
+## Updating qi
+
+`qi update` self-updates the current install from the npm registry. It works for npm, pnpm, yarn, and Bun global installs on macOS, Linux, and Windows.
+
+```bash
+qi update                 # update qi itself
+qi update --all           # update qi plus installed packages
+qi update --extensions    # update installed packages only
+qi update --self --force  # reinstall qi at the current version
+```
+
+qi resolves the latest version from `https://registry.npmjs.org` and installs that exact version. If you are already on it, qi prints that and exits without installing anything; add `--force` to reinstall anyway. `QI_OFFLINE=1` skips the version check entirely.
+
+On Windows, close and reopen your terminal after the update so the new launcher shim is picked up.
+
+If self-update refuses because the install is not managed by a global package manager (a source checkout, for example), qi prints the exact command to run:
+
+```bash
+bun install -g @bramburn/qi-coding-agent@latest
+# or
+npm install -g @bramburn/qi-coding-agent@latest
+```
+
+Prebuilt binaries are not self-updating. Download the new release from [GitHub releases](https://github.com/bramburn/qi/releases/latest) and replace the executable.
+
 ## Next steps
 
 - [Configuration](./configuration) — how to configure providers, defaults, and tool permissions

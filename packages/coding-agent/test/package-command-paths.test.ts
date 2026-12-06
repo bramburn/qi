@@ -126,6 +126,51 @@ if (process.platform !== "win32") fs.chmodSync(piPath, 0o755);
 		expect(await handlePackageCommand(args)).toBe(true);
 	}
 
+	/**
+	 * Lay out a bun global install plus a fake `bun` binary that answers
+	 * `pm bin -g` and records every other invocation. Mirrors
+	 * `createBunGlobalInstall` in config.test.ts: the recorded `pm bin -g`
+	 * output must live in `<prefix>/bin` so the derived install root is
+	 * `<prefix>/install/global/node_modules`.
+	 */
+	function createBunGlobalInstall(options: { installExitCode?: number } = {}): { recordPath: string } {
+		const prefix = join(tempDir, ".bun");
+		const bunBinDir = join(prefix, "bin");
+		const selfPackageDir = join(prefix, "install", "global", "node_modules", ...PACKAGE_NAME.split("/"));
+		const recordPath = join(tempDir, "bun-self-update.json");
+		const helperPath = join(tempDir, "fake-bun.cjs");
+		mkdirSync(selfPackageDir, { recursive: true });
+		mkdirSync(bunBinDir, { recursive: true });
+		writeFileSync(join(selfPackageDir, "package.json"), JSON.stringify({ name: PACKAGE_NAME, version: VERSION }));
+		writeFileSync(
+			helperPath,
+			`const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args.join(" ") === "pm bin -g") {
+	process.stdout.write(${JSON.stringify(bunBinDir)});
+	process.exit(0);
+}
+fs.writeFileSync(${JSON.stringify(recordPath)}, JSON.stringify(args));
+process.exit(${options.installExitCode ?? 0});
+`,
+		);
+		const bunPath = join(bunBinDir, process.platform === "win32" ? "bun.cmd" : "bun");
+		writeFileSync(
+			bunPath,
+			process.platform === "win32"
+				? `@echo off\r\n"${originalExecPath}" "${helperPath}" %*\r\n`
+				: `#!/bin/sh\nexec "${originalExecPath}" "${helperPath}" "$@"\n`,
+		);
+		chmodSync(bunPath, 0o755);
+		process.env.PATH = `${bunBinDir}${delimiter}${originalPath ?? ""}`;
+		process.env.QI_PACKAGE_DIR = selfPackageDir;
+		Object.defineProperty(process, "execPath", {
+			value: join(selfPackageDir, "dist", "cli.js"),
+			configurable: true,
+		});
+		return { recordPath };
+	}
+
 	function extensionPaths(
 		packageRoot: string,
 		source: string,
@@ -1059,6 +1104,117 @@ if(args.includes("install")) process.exit(23);
 		} finally {
 			errorSpy.mockRestore();
 			logSpy.mockRestore();
+		}
+	});
+
+	it("self-updates a bun global install with the exact resolved version", async () => {
+		const { recordPath } = createBunGlobalInstall();
+		const targetVersion = getNewerPatchVersion();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => Response.json(npmRegistryMetadata({ name: PACKAGE_NAME, latest: targetVersion }))),
+		);
+		const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		try {
+			await expect(runPackageCommandDirectly(["update", "--self"])).resolves.toBeUndefined();
+
+			expect(process.exitCode).toBeUndefined();
+			// No platform is allowed to reject bun global installs any more: the old
+			// Windows guard claimed self-update was npm/pnpm-only.
+			expect(errorSpy).not.toHaveBeenCalled();
+			expect(errorSpy.mock.calls.map(([message]) => String(message)).join("\n")).not.toContain(
+				"only supported for npm and pnpm installs",
+			);
+			expect(JSON.parse(readFileSync(recordPath, "utf-8")) as string[]).toEqual([
+				"install",
+				"-g",
+				"--ignore-scripts",
+				"--minimum-release-age=0",
+				`${PACKAGE_NAME}@${targetVersion}`,
+			]);
+			expect(logSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain(
+				`Updated qi from ${VERSION} to ${targetVersion}`,
+			);
+		} finally {
+			logSpy.mockRestore();
+			errorSpy.mockRestore();
+		}
+	});
+
+	it("reinstalls the installed bun version with --force", async () => {
+		const { recordPath } = createBunGlobalInstall();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => Response.json(npmRegistryMetadata({ name: PACKAGE_NAME, latest: VERSION }))),
+		);
+		const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		try {
+			await expect(runPackageCommandDirectly(["update", "--self", "--force"])).resolves.toBeUndefined();
+
+			expect(process.exitCode).toBeUndefined();
+			expect(JSON.parse(readFileSync(recordPath, "utf-8")) as string[]).toEqual(
+				expect.arrayContaining([`${PACKAGE_NAME}@${VERSION}`]),
+			);
+		} finally {
+			logSpy.mockRestore();
+			errorSpy.mockRestore();
+		}
+	});
+
+	it("surfaces a failing bun global install with the command to retry", async () => {
+		const { recordPath } = createBunGlobalInstall({ installExitCode: 23 });
+		const targetVersion = getNewerPatchVersion();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => Response.json(npmRegistryMetadata({ name: PACKAGE_NAME, latest: targetVersion }))),
+		);
+		const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		try {
+			await expect(runPackageCommandDirectly(["update", "--self"])).resolves.toBeUndefined();
+
+			expect(existsSync(recordPath)).toBe(true);
+			expect(process.exitCode).toBe(1);
+			const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
+			expect(stderr).toContain("exited with code 23");
+			expect(stderr).toContain(
+				`bun install -g --ignore-scripts --minimum-release-age=0 ${PACKAGE_NAME}@${targetVersion}`,
+			);
+			expect(logSpy.mock.calls.map(([message]) => String(message)).join("\n")).not.toContain("Updated qi");
+		} finally {
+			logSpy.mockRestore();
+			errorSpy.mockRestore();
+		}
+	});
+
+	it("points a non-managed bun install at the concrete global install command", async () => {
+		const { recordPath } = createBunGlobalInstall();
+		// Keep bun-detection (the execPath lives inside a bun global tree) but point
+		// the package dir at a source checkout, which is not managed by `bun -g`.
+		process.env.QI_PACKAGE_DIR = packageDir;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => Response.json(npmRegistryMetadata({ name: PACKAGE_NAME, latest: getNewerPatchVersion() }))),
+		);
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		try {
+			await expect(runPackageCommandDirectly(["update", "--self"])).resolves.toBeUndefined();
+
+			expect(existsSync(recordPath)).toBe(false);
+			expect(process.exitCode).toBe(1);
+			const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
+			expect(stderr).toContain("not managed by a global bun install");
+			expect(stderr).toContain(
+				`To install the latest release globally instead, run: bun install -g --ignore-scripts --minimum-release-age=0 ${PACKAGE_NAME}`,
+			);
+		} finally {
+			errorSpy.mockRestore();
 		}
 	});
 });
