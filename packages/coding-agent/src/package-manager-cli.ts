@@ -774,7 +774,18 @@ async function runSelfUpdate(command: SelfUpdateCommand): Promise<void> {
 	}
 }
 
-function prepareWindowsNpmSelfUpdate(): void {
+/**
+ * Windows keeps loaded native addons mapped, so a global install that rewrites
+ * the package directory in place fails while this process is running. Quarantine
+ * them first on every Windows self-update path (npm, pnpm, yarn, and bun global
+ * installs all update a package directory in place).
+ *
+ * Bun global installs do not need a deferred helper: verified on Bun 1.4.4 /
+ * Windows, `bun add -g` replaces the shim executable of a running global
+ * install (the shim is opened with delete sharing), while a plain truncating
+ * write over that same running file fails with "Device or resource busy".
+ */
+function prepareWindowsSelfUpdate(): void {
 	if (process.platform !== "win32") {
 		return;
 	}
@@ -1118,14 +1129,6 @@ export async function handlePackageCommand(
 					}
 
 					const installMethod = detectInstallMethod();
-					if (process.platform === "win32" && installMethod !== "npm" && installMethod !== "pnpm") {
-						console.error(
-							chalk.red(`${APP_NAME} self-update on Windows is only supported for npm and pnpm installs.`),
-						);
-						console.error(chalk.dim(`Detected install method: ${installMethod}. Update ${APP_NAME} manually.`));
-						process.exitCode = 1;
-						return true;
-					}
 					const selfUpdateTarget = {
 						packageName: selfUpdatePlan.packageName,
 						installSpec: selfUpdatePlan.installSpec,
@@ -1140,9 +1143,7 @@ export async function handlePackageCommand(
 						printSelfUpdateNote(selfUpdatePlan.note);
 					}
 					try {
-						if (installMethod === "npm") {
-							prepareWindowsNpmSelfUpdate();
-						}
+						prepareWindowsSelfUpdate();
 						await runSelfUpdate(selfUpdateCommand);
 					} catch (error: unknown) {
 						const message = error instanceof Error ? error.message : "Unknown package command error";
