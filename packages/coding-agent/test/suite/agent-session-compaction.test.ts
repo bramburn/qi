@@ -419,7 +419,13 @@ describe("AgentSession compaction characterization", () => {
 		const order: string[] = [];
 		const releaseSummary = createDeferred();
 		const harness = await createHarness({
-			models: [{ id: "faux-1", contextWindow: 2600, maxTokens: 100 }],
+			// The window must leave room for what the provider bills but the compaction
+			// gate does not count: the faux provider folds the system prompt and tool
+			// schemas into `usage.input`, while the threshold gate estimates messages
+			// alone. At 2600 this turn is both over the threshold and over the hard
+			// window, so blocking overflow recovery fires on top of the background
+			// compaction and deadlocks the gated handler below.
+			models: [{ id: "faux-1", contextWindow: 2800, maxTokens: 100 }],
 			settings: { compaction: { enabled: true, reserveTokens: 400, keepRecentTokens: 1750 } },
 			tools: [largeTool],
 			extensionFactories: [
@@ -463,7 +469,12 @@ describe("AgentSession compaction characterization", () => {
 		expect(resumedRequest).not.toContain("compacted history");
 		expect(resumedRequest).toContain("large-tool-result");
 		expect(harness.eventsOfType("agent_start")).toHaveLength(agentStartsBefore + 1);
-		expect(harness.eventsOfType("compaction_start").at(-1)).toMatchObject({
+		// Exactly one start. A second (overflow) start means the fixture left the
+		// threshold-only regime, and this test would then deadlock rather than report
+		// it: the handler is released only after the prompt settles.
+		const starts = harness.eventsOfType("compaction_start");
+		expect(starts).toHaveLength(1);
+		expect(starts[0]).toMatchObject({
 			type: "compaction_start",
 			reason: "threshold",
 			background: true,
