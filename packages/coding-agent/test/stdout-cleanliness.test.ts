@@ -38,8 +38,19 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
 	writeFileSync(
 		fakeNpmPath,
 		[
+			// qi queries the registry (`npm view <pkg> versions|time --json`) to pick a
+			// compatible release before installing, and JSON.parses that stdout. Answer
+			// those queries with JSON and keep the chatter for the install call, which is
+			// what the assertions below expect on stderr.
+			"const args = process.argv.slice(2);",
+			'if (args.includes("versions")) {',
+			'console.log(JSON.stringify(["1.0.0"]));',
+			'} else if (args.includes("time")) {',
+			'console.log(JSON.stringify({ "1.0.0": "2024-01-01T00:00:00.000Z" }));',
+			"} else {",
 			'console.log("changed 1 package in 471ms");',
 			'console.log("found 0 vulnerabilities");',
+			"}",
 			"process.exit(0);",
 		].join("\n"),
 		"utf-8",
