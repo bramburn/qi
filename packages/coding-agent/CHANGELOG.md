@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.87.4] - 2026-12-06
 
 ### Breaking Changes
 
@@ -11,6 +11,10 @@
 ### Removed
 
 - Native subagent sources and tests under `packages/coding-agent/src/core/subagent/` and `packages/coding-agent/test/subagent-*`, the `examples/extensions/subagent/` example, and `docs/subagents.md`. Shared helpers moved to `src/utils/runtime.ts`, `src/utils/subprocess-stream.ts`, and `src/utils/win32-tree.ts`. A legacy `subagent` key left in `settings.json` is ignored and preserved; `scripts/remove-subagent-settings.mjs` strips it.
+
+### Fixed
+
+- `qi update` now self-updates Bun global installs on Windows. The Windows guard rejected every install method except npm and pnpm before the per-method diagnosis ran, so a Bun global install hit an "npm and pnpm only" error and a standalone binary got a bare manual-update hint instead of the release download URL. Self-update now runs the native-addon quarantine on every Windows path, and a non-managed install prints the exact `bun install -g` / `npm install -g` command to run instead of a generic hint.
 
 ## [0.87.3] - 2026-12-05
 
