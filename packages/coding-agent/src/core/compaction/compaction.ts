@@ -7,7 +7,7 @@
 
 import type { AgentMessage, StreamFn, ThinkingLevel } from "@bramburn/qi-agent-core";
 import { contentText, type RetryCallbacks, type RetryPolicy, retryAssistantCall, uuidv7 } from "@bramburn/qi-ai";
-import type { AssistantMessage, Context, Model, SimpleStreamOptions, Usage } from "@bramburn/qi-ai/compat";
+import type { Api, AssistantMessage, Context, Model, SimpleStreamOptions, Usage } from "@bramburn/qi-ai/compat";
 import { completeSimple, isRateLimitAssistantError } from "@bramburn/qi-ai/compat";
 import { convertToLlm } from "../messages.ts";
 import {
@@ -141,6 +141,13 @@ export interface CompactionSettings {
 	 * passing it to `prepareCompaction`.
 	 */
 	retainRatio?: number;
+	/**
+	 * Optional timeout for each summarisation request, in milliseconds.
+	 * When unset, `QI_COMPACTION_TIMEOUT_MS` applies; if that is also
+	 * unset, non-streaming models default to 240000 ms and streaming
+	 * models keep today's behaviour (no client-side timeout).
+	 */
+	summaryTimeoutMs?: number;
 }
 
 export const DEFAULT_COMPACTION_SETTINGS: CompactionSettings = {
@@ -581,12 +588,38 @@ function createSummarizationOptions(
 	env: Record<string, string> | undefined,
 	signal: AbortSignal | undefined,
 	thinkingLevel: ThinkingLevel | undefined,
+	timeoutMs?: number,
 ): SimpleStreamOptions {
 	const options: SimpleStreamOptions = { maxTokens, signal, apiKey, headers, env };
+	if (timeoutMs !== undefined) {
+		options.timeoutMs = timeoutMs;
+	}
 	if (model.reasoning && thinkingLevel && thinkingLevel !== "off") {
 		options.reasoning = thinkingLevel;
 	}
 	return options;
+}
+
+const MIN_SUMMARY_TIMEOUT_MS = 5_000;
+const MAX_SUMMARY_TIMEOUT_MS = 900_000;
+const NON_STREAMING_SUMMARY_TIMEOUT_MS = 240_000;
+
+/**
+ * Resolve the per-request summarisation timeout.
+ *
+ * Precedence: explicit setting > `QI_COMPACTION_TIMEOUT_MS` > 240000 ms for
+ * non-streaming models > undefined (streaming behaviour unchanged).
+ */
+function resolveSummaryTimeoutMs(model: Model<Api>, settings: CompactionSettings): number | undefined {
+	const raw = process.env.QI_COMPACTION_TIMEOUT_MS;
+	const fromEnv = raw !== undefined && raw.trim() !== "" && Number.isFinite(Number(raw)) ? Number(raw) : undefined;
+	const configured = settings.summaryTimeoutMs ?? fromEnv;
+	if (configured !== undefined) {
+		return Math.min(MAX_SUMMARY_TIMEOUT_MS, Math.max(MIN_SUMMARY_TIMEOUT_MS, Math.floor(configured)));
+	}
+	return model.compat && "supportsStreaming" in model.compat && model.compat.supportsStreaming === false
+		? NON_STREAMING_SUMMARY_TIMEOUT_MS
+		: undefined;
 }
 
 /**
@@ -677,6 +710,7 @@ async function generateSummaryChunk(
 	callbacks?: RetryCallbacks,
 	replayPrefix: boolean = false,
 	summaryMaxTokens?: number,
+	summaryTimeoutMs?: number,
 ): Promise<{ text: string; usage: Usage }> {
 	const maxTokens = Math.min(
 		Math.max(Math.floor(0.8 * reserveTokens), MIN_SUMMARY_OUTPUT_TOKENS),
@@ -739,7 +773,16 @@ async function generateSummaryChunk(
 		];
 	}
 
-	const completionOptions = createSummarizationOptions(model, maxTokens, apiKey, headers, env, signal, thinkingLevel);
+	const completionOptions = createSummarizationOptions(
+		model,
+		maxTokens,
+		apiKey,
+		headers,
+		env,
+		signal,
+		thinkingLevel,
+		summaryTimeoutMs,
+	);
 
 	const response = await completeSummarization(
 		model,
@@ -808,6 +851,7 @@ export async function generateSummaryWithUsage(
 	replayPrefix: boolean = false,
 	depth: number = 0,
 	summaryMaxTokens?: number,
+	summaryTimeoutMs?: number,
 ): Promise<{ text: string; usage: Usage }> {
 	const budget = Math.min(
 		MAX_CHUNK_TOKENS,
@@ -855,6 +899,7 @@ export async function generateSummaryWithUsage(
 				callbacks,
 				replayPrefix,
 				summaryMaxTokens,
+				summaryTimeoutMs,
 			);
 		} catch (error) {
 			if (!isLengthFailure(error) || chunk.length < 2 || depth >= MAX_SPLIT_DEPTH) throw error;
@@ -879,6 +924,7 @@ export async function generateSummaryWithUsage(
 					replayPrefix,
 					depth + 1,
 					summaryMaxTokens,
+					summaryTimeoutMs,
 				);
 				partial = r.text;
 				partialUsage = partialUsage ? combineUsage(partialUsage, r.usage) : r.usage;
@@ -1113,6 +1159,8 @@ export async function compact(
 		settings,
 	} = preparation;
 
+	const summaryTimeoutMs = resolveSummaryTimeoutMs(model, settings);
+
 	// Generate summaries and merge into one
 	let summary: string;
 	let summaryUsage: Usage;
@@ -1138,6 +1186,7 @@ export async function compact(
 				replayPrefix,
 				0,
 				summaryMaxTokens,
+				summaryTimeoutMs,
 			);
 			historyText = historyResult.text;
 			historyUsage = historyResult.usage;
@@ -1155,6 +1204,7 @@ export async function compact(
 			retry,
 			callbacks,
 			summaryMaxTokens,
+			summaryTimeoutMs,
 		);
 		// Merge into single summary
 		summary = `${historyText}\n\n---\n\n**Turn Context (split turn):**\n\n${turnPrefixResult.text}`;
@@ -1178,6 +1228,7 @@ export async function compact(
 			replayPrefix,
 			0,
 			summaryMaxTokens,
+			summaryTimeoutMs,
 		);
 		summary = result.text;
 		summaryUsage = result.usage;
@@ -1216,6 +1267,7 @@ async function generateTurnPrefixSummary(
 	retry?: RetryPolicy,
 	callbacks?: RetryCallbacks,
 	summaryMaxTokens?: number,
+	summaryTimeoutMs?: number,
 ): Promise<{ text: string; usage: Usage }> {
 	const maxTokens = Math.min(
 		Math.max(Math.floor(0.8 * reserveTokens), MIN_SUMMARY_OUTPUT_TOKENS),
@@ -1236,7 +1288,7 @@ async function generateTurnPrefixSummary(
 	const response = await completeSummarization(
 		model,
 		{ systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, messages: summarizationMessages },
-		createSummarizationOptions(model, maxTokens, apiKey, headers, env, signal, thinkingLevel),
+		createSummarizationOptions(model, maxTokens, apiKey, headers, env, signal, thinkingLevel, summaryTimeoutMs),
 		streamFn,
 		retry,
 		callbacks,

@@ -648,6 +648,21 @@ export interface OpenAICompletionsCompat {
 	sendSessionAffinityHeaders?: boolean;
 	/** Provider-specific deferred tool serialization mode. */
 	deferredToolsMode?: "kimi";
+	/**
+	 * Default true. When false, the adapter issues one non-streaming request and
+	 * synthesizes the normal assistant event stream from the completed response.
+	 * Use for models that reject `stream: true` (e.g. ScaleDown `summarize`).
+	 */
+	supportsStreaming?: boolean;
+	/**
+	 * When set, `choices[0].message.content` is parsed as JSON and this string
+	 * field becomes the message text (e.g. `"summary"` for ScaleDown). An inner
+	 * `finish_reason: "length"` maps to `stopReason: "length"` so truncation
+	 * guards still reject incomplete summaries.
+	 */
+	jsonContentField?: string;
+	/** Timeout in milliseconds for the non-streaming request. Default 240000. Ignored on the streaming path. */
+	requestTimeoutMs?: number;
 	/** Session-affinity header format: `openai` sends `session_id`, `x-client-request-id`, and `x-session-affinity`; `openai-nosession` sends `x-client-request-id` and `x-session-affinity`; `openrouter` sends `x-session-id`. Does not affect the `prompt_cache_key` body param, which is governed by cache retention. Default: auto-detected. */
 	sessionAffinityFormat?: SessionAffinityFormat;
 	/** Whether the provider supports long prompt cache retention (`prompt_cache_retention: "24h"` or Anthropic-style `cache_control.ttl: "1h"`, depending on format). Default: true. */

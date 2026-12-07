@@ -105,6 +105,9 @@ const OpenAICompletionsCompatSchema = Type.Object({
 	supportsStrictMode: Type.Optional(Type.Boolean()),
 	sendSessionAffinityHeaders: Type.Optional(Type.Boolean()),
 	deferredToolsMode: Type.Optional(Type.Literal("kimi")),
+	supportsStreaming: Type.Optional(Type.Boolean()),
+	jsonContentField: Type.Optional(Type.String()),
+	requestTimeoutMs: Type.Optional(Type.Number()),
 	sessionAffinityFormat: Type.Optional(
 		Type.Union([Type.Literal("openai"), Type.Literal("openai-nosession"), Type.Literal("openrouter")]),
 	),

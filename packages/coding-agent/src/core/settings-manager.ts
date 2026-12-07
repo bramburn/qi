@@ -18,6 +18,7 @@ export interface CompactionSettings {
 	keepRecentTokens?: number; // default: 20000
 	summaryMaxTokens?: number; // default: 16384 - absolute ceiling on summariser output tokens
 	summaryThinking?: ThinkingLevel; // default: "off" - opt-in reasoning for the summariser
+	summaryTimeoutMs?: number; // default: unset - per-request summarisation timeout; QI_COMPACTION_TIMEOUT_MS fallback
 }
 
 /**
@@ -1029,11 +1030,13 @@ export class SettingsManager {
 		keepRecentTokens: number;
 		thresholdRatio?: number;
 		retainRatio?: number;
+		summaryTimeoutMs?: number;
 	} {
 		return {
 			enabled: this.getCompactionEnabled(),
 			reserveTokens: this.getCompactionReserveTokens(),
 			keepRecentTokens: this.getCompactionKeepRecentTokens(),
+			summaryTimeoutMs: this.settings.compaction?.summaryTimeoutMs,
 		};
 	}
 
