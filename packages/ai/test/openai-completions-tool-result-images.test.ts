@@ -21,7 +21,12 @@ const emptyUsage: Usage = {
 
 const compat: Omit<
 	Required<OpenAICompletionsCompat>,
-	"deferredToolsMode" | "thinkingTokenBudgetField" | "vllmPriority"
+	| "deferredToolsMode"
+	| "thinkingTokenBudgetField"
+	| "vllmPriority"
+	| "supportsStreaming"
+	| "jsonContentField"
+	| "requestTimeoutMs"
 > & {
 	deferredToolsMode?: OpenAICompletionsCompat["deferredToolsMode"];
 	thinkingTokenBudgetField?: OpenAICompletionsCompat["thinkingTokenBudgetField"];

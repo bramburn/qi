@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `OpenAICompletionsCompat` gains `supportsStreaming`, `jsonContentField`, and `requestTimeoutMs` for non-streaming OpenAI-compatible models (e.g. ScaleDown `summarize`). `supportsStreaming: false` sends one non-streaming request and synthesizes the assistant event stream; `jsonContentField` unwraps JSON message content; `requestTimeoutMs` defaults to 240000 ms.
+
 ## [0.87.4] - 2026-12-06
 
 ## [0.87.3] - 2026-12-05

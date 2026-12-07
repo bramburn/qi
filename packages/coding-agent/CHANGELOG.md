@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Non-streaming OpenAI-completions models: `compat.supportsStreaming: false` issues one non-streaming request and synthesizes the normal assistant event stream. `compat.jsonContentField` unwraps ScaleDown-style JSON content and maps an inner `finish_reason: "length"` to `stopReason: "length"`, so truncated summaries stay rejected. `compat.requestTimeoutMs` sets the non-streaming request timeout (default 240000 ms). See `docs/non-streaming-models.md`.
+
 ## [0.87.4] - 2026-12-06
 
 ### Breaking Changes

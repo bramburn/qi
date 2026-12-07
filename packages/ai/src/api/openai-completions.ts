@@ -193,12 +193,18 @@ type ResolvedOpenAICompletionsCompat = Omit<
 	| "supportsThinkingTokenBudget"
 	| "thinkingTokenBudgetField"
 	| "vllmPriority"
+	| "supportsStreaming"
+	| "jsonContentField"
+	| "requestTimeoutMs"
 > & {
 	cacheControlFormat?: OpenAICompletionsCompat["cacheControlFormat"];
 	deferredToolsMode?: OpenAICompletionsCompat["deferredToolsMode"];
 	supportsThinkingTokenBudget?: OpenAICompletionsCompat["supportsThinkingTokenBudget"];
 	thinkingTokenBudgetField?: OpenAICompletionsCompat["thinkingTokenBudgetField"];
 	vllmPriority?: OpenAICompletionsCompat["vllmPriority"];
+	supportsStreaming?: OpenAICompletionsCompat["supportsStreaming"];
+	jsonContentField?: OpenAICompletionsCompat["jsonContentField"];
+	requestTimeoutMs?: OpenAICompletionsCompat["requestTimeoutMs"];
 };
 
 type ResolvedChatTemplateKwargValue = string | number | boolean | null;
@@ -367,6 +373,11 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 			const nextParams = await options?.onPayload?.(params, model);
 			if (nextParams !== undefined) {
 				params = nextParams as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming;
+			}
+			if (model.compat?.supportsStreaming === false) {
+				await completeNonStreaming(model, client, params, options, output, stream);
+				stream.end();
+				return;
 			}
 			const requestOptions = {
 				...(options?.signal ? { signal: options.signal } : {}),
@@ -732,6 +743,96 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 
 	return stream;
 };
+
+const NON_STREAMING_DEFAULT_TIMEOUT_MS = 240_000;
+
+/**
+ * Issue one non-streaming chat-completions request and synthesize the event
+ * stream the streaming path would have produced. Used when
+ * `compat.supportsStreaming` is false (the provider rejects `stream: true`).
+ *
+ * Throws on transport failure; the caller's catch block maps aborts to
+ * `stopReason: "aborted"` and everything else to `stopReason: "error"`.
+ */
+async function completeNonStreaming(
+	model: Model<"openai-completions">,
+	client: OpenAI,
+	params: OpenAI.Chat.Completions.ChatCompletionCreateParams,
+	options: StreamOptions | undefined,
+	output: AssistantMessage,
+	stream: AssistantMessageEventStream,
+): Promise<void> {
+	const timeoutMs = options?.timeoutMs ?? model.compat?.requestTimeoutMs ?? NON_STREAMING_DEFAULT_TIMEOUT_MS;
+	const timeoutSignal = AbortSignal.timeout(timeoutMs);
+	const signal = options?.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
+	// `stream_options` only applies to streamed requests; some strict endpoints
+	// reject it outright when `stream` is false.
+	const { stream: _stream, stream_options: _streamOptions, ...baseParams } = params;
+	try {
+		const { data: completion, response } = await client.chat.completions
+			.create({ ...baseParams, stream: false }, { signal, maxRetries: 0 })
+			.withResponse();
+		await options?.onResponse?.({ status: response.status, headers: headersToRecord(response.headers) }, model);
+
+		output.responseId ||= completion.id;
+		if (typeof completion.model === "string" && completion.model.length > 0 && completion.model !== model.id) {
+			output.responseModel ||= completion.model;
+		}
+		if (completion.usage) {
+			output.usage = parseChunkUsage(completion.usage, model);
+		}
+
+		const choice = completion.choices[0];
+		let text = choice?.message?.content ?? "";
+		let finishReason: string | null = choice?.finish_reason ?? "stop";
+		const jsonField = model.compat?.jsonContentField;
+		if (jsonField && text.trim().startsWith("{")) {
+			try {
+				const parsed: unknown = JSON.parse(text);
+				if (typeof parsed === "object" && parsed !== null) {
+					const obj = parsed as Record<string, unknown>;
+					const unwrapped = obj[jsonField];
+					if (typeof unwrapped === "string") text = unwrapped;
+					// ScaleDown reports truncation inside the JSON body; the outer
+					// finish_reason stays "stop". Preserve the real reason so the
+					// compaction truncation guard refuses an incomplete summary.
+					if (obj.finish_reason === "length") finishReason = "length";
+				}
+			} catch {
+				// Not JSON after all: keep the raw text rather than failing the request.
+			}
+		}
+
+		stream.push({ type: "start", partial: output });
+		if (text.length > 0) {
+			output.content.push({ type: "text", text });
+			stream.push({ type: "text_start", contentIndex: 0, partial: output });
+			stream.push({ type: "text_delta", contentIndex: 0, delta: text, partial: output });
+			stream.push({ type: "text_end", contentIndex: 0, content: text, partial: output });
+		}
+
+		output.rawStopReason = finishReason ?? undefined;
+		const mapped = mapStopReason(finishReason);
+		const stopReason = mapped.stopReason;
+		if (stopReason === "error") {
+			throw new Error(mapped.errorMessage ?? "Provider returned an error stop reason");
+		}
+		if (stopReason === "aborted") {
+			throw new Error("Request was aborted");
+		}
+		if (stopReason === "pending") {
+			throw new Error("Non-streaming completion ended without a stop reason");
+		}
+		output.stopReason = stopReason;
+		stream.push({ type: "done", reason: stopReason, message: output });
+	} catch (error) {
+		// User aborts win: they propagate so the caller maps them to "aborted".
+		if (!options?.signal?.aborted && timeoutSignal.aborted) {
+			throw new Error(`request timed out after ${timeoutMs}ms (non-streaming ${model.provider}/${model.id})`);
+		}
+		throw error;
+	}
+}
 
 export const streamSimple: StreamFunction<"openai-completions", SimpleStreamOptions> = (
 	model: Model<"openai-completions">,

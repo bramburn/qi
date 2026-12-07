@@ -85,6 +85,7 @@ These variables are read by Qi itself:
 | `QI_SKIP_VERSION_CHECK` | Disable the latest-version check |
 | `QI_TELEMETRY` | Override install/update telemetry and provider attribution headers: `1`/`true`/`yes` or `0`/`false`/`no` |
 | `QI_CACHE_RETENTION` | Set to `long` for extended provider prompt caching where supported |
+| `QI_COMPACTION_TIMEOUT_MS` | Timeout for each compaction summarisation request, in milliseconds; clamped to 5000–900000. Only overrides when `compaction.summaryTimeoutMs` is unset. Non-streaming models default to 240000 ms without it |
 | `QI_SHARE_VIEWER_URL` | Override the base URL used by `/share` |
 | `QI_HARDWARE_CURSOR` | Set to `1` to show the hardware cursor; see [Terminal setup](terminal-setup.md) |
 | `QI_HYPERLINKS` | Override OSC 8 hyperlink detection with `1`, `0`, or `auto` |

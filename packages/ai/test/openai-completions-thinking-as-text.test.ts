@@ -48,7 +48,13 @@ const compat = {
 	supportsLongCacheRetention: true,
 } satisfies Omit<
 	Required<OpenAICompletionsCompat>,
-	"cacheControlFormat" | "deferredToolsMode" | "thinkingTokenBudgetField" | "vllmPriority"
+	| "cacheControlFormat"
+	| "deferredToolsMode"
+	| "thinkingTokenBudgetField"
+	| "vllmPriority"
+	| "supportsStreaming"
+	| "jsonContentField"
+	| "requestTimeoutMs"
 > & {
 	cacheControlFormat?: OpenAICompletionsCompat["cacheControlFormat"];
 	deferredToolsMode?: OpenAICompletionsCompat["deferredToolsMode"];
